@@ -1,0 +1,54 @@
+@startuml
+title Zapsání výsledku jezdce v závodě – aktivita
+start
+:Komisař zadá údaje o výsledku jezdce;
+if (Vstupy jsou platné a konzistentní?) then (ne)
+  :Oznámit chybu vstupu;
+  stop
+else (ano)
+  :BEGIN (READ COMMITTED);
+  :Načíst a uzamknout jezdce (FOR UPDATE);
+  if (Jezdec existuje a je aktivní?) then (ne)
+    :ROLLBACK;
+    :Oznámit chybu jezdce;
+    stop
+  else (ano)
+    :Načíst a uzamknout závod (FOR KEY SHARE);
+    if (Závod existuje?) then (ne)
+      :ROLLBACK;
+      :Oznámit neexistující závod;
+      stop
+    else (ano)
+      :Ověřit duplicitu jezdce v závodě (FOR UPDATE);
+      if (Výsledek jezdce již existuje?) then (ano)
+        :ROLLBACK;
+        :Oznámit duplicitní výsledek;
+        stop
+      else (ne)
+        if (Jezdec klasifikován a pozice obsazena?) then (ano)
+          :ROLLBACK;
+          :Oznámit obsazenou cílovou pozici;
+          stop
+        else (ne)
+          :Vložit záznam do race_results;
+          if (Zápis proběhl bez chyby?) then (ne)
+            :ROLLBACK;
+            :Oznámit chybu zápisu nebo konflikt;
+            stop
+          else (ano)
+            :COMMIT;
+            if (Potvrzení transakce uspělo?) then (ne)
+              :Pokusit se o ROLLBACK;
+              :Oznámit nejistý výsledek / chybu potvrzení;
+              stop
+            else (ano)
+              :Oznámit úspěch a vrátit result_id;
+              stop
+            endif
+          endif
+        endif
+      endif
+    endif
+  endif
+endif
+@enduml
