@@ -1,0 +1,56 @@
+@startuml
+title Zapsání výsledku jezdce v závodě
+autonumber
+
+participant "Main" as Main
+participant "RaceResultService" as Service
+participant "DriversDAO" as DriversDAO
+participant "RacesDAO" as RacesDAO
+participant "RaceResultsDAO" as ResultsDAO
+database "PostgreSQL" as DB
+
+Main -> Service: recordResult(resultDto)
+Service -> DB: BEGIN ISOLATION LEVEL READ COMMITTED
+
+Service -> DriversDAO: getAndLockDriver(conn, driverId)
+DriversDAO -> DB: SELECT is_active FROM f1.drivers WHERE driver_id = ? FOR UPDATE
+DB --> DriversDAO: driver row / empty
+DriversDAO --> Service: Driver
+
+alt Jezdec existuje a je aktivní
+    Service -> RacesDAO: getAndLockRace(conn, raceId)
+    RacesDAO -> DB: SELECT race_id FROM f1.races WHERE race_id = ? FOR KEY SHARE
+    DB --> RacesDAO: race row / empty
+    RacesDAO --> Service: Race
+
+    alt Závod existuje
+        Service -> ResultsDAO: checkConflictsAndInsert(conn, resultDto)
+        ResultsDAO -> DB: SELECT result_id FROM f1.race_results ... FOR UPDATE
+        DB --> ResultsDAO: kontrola duplicity a pozice
+
+        alt Bez konfliktu (nový záznam a volná pozice)
+            ResultsDAO -> DB: INSERT INTO f1.race_results ... RETURNING result_id
+            DB --> ResultsDAO: result_id
+            ResultsDAO --> Service: result_id
+            Service -> DB: COMMIT
+            DB --> Service: OK
+            Service --> Main: result_id (Úspěch)
+        else Duplicitní výsledek nebo obsazená pozice
+            ResultsDAO --> Service: BusinessException("Konflikt výsledku")
+            Service -> DB: ROLLBACK
+            Service --> Main: Chyba konfliktu
+        end
+    else Závod neexistuje
+        Service -> DB: ROLLBACK
+        Service --> Main: BusinessException("Závod nenalezen")
+    end
+else Jezdec neexistuje nebo je neaktivní
+    Service -> DB: ROLLBACK
+    Service --> Main: BusinessException("Neplatný nebo neaktivní jezdec")
+end
+
+note over Service, DB
+  Při databázové chybě provede služba ROLLBACK a oznámí chybu.
+  Při ztrátě spojení během COMMIT může být výsledek transakce neznámý.
+end note
+@enduml
