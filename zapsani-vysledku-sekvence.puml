@@ -4,49 +4,41 @@ autonumber
 
 participant "Main" as Main
 participant "RaceResultService" as Service
-participant "DriversDAO" as DriversDAO
-participant "RacesDAO" as RacesDAO
-participant "RaceResultsDAO" as ResultsDAO
+participant "DriverDao" as DriverDao
+participant "RaceDao" as RaceDao
+participant "RaceResultDao" as ResultDao
 database "PostgreSQL" as DB
 
-Main -> Service: recordResult(resultDto)
+Main -> Service: recordResult(conn, resultDto)
 Service -> DB: BEGIN ISOLATION LEVEL READ COMMITTED
 
-Service -> DriversDAO: getAndLockDriver(conn, driverId)
-DriversDAO -> DB: SELECT is_active FROM f1.drivers WHERE driver_id = ? FOR UPDATE
-DB --> DriversDAO: driver row / empty
-DriversDAO --> Service: Driver
+Service -> DriverDao: lockAndCheckActive(conn, driverId)
+DriverDao --> Service: boolean
 
 alt Jezdec existuje a je aktivní
-    Service -> RacesDAO: getAndLockRace(conn, raceId)
-    RacesDAO -> DB: SELECT race_id FROM f1.races WHERE race_id = ? FOR KEY SHARE
-    DB --> RacesDAO: race row / empty
-    RacesDAO --> Service: Race
+    Service -> RaceDao: lockAndExists(conn, raceId)
+    RaceDao --> Service: boolean
 
     alt Závod existuje
-        Service -> ResultsDAO: checkConflictsAndInsert(conn, resultDto)
-        ResultsDAO -> DB: SELECT result_id FROM f1.race_results ... FOR UPDATE
-        DB --> ResultsDAO: kontrola duplicity a pozice
+        Service -> ResultDao: hasConflict(conn, resultDto)
+        ResultDao --> Service: boolean
 
-        alt Bez konfliktu (nový záznam a volná pozice)
-            ResultsDAO -> DB: INSERT INTO f1.race_results ... RETURNING result_id
-            DB --> ResultsDAO: result_id
-            ResultsDAO --> Service: result_id
+        alt Bez konfliktu
+            Service -> ResultDao: insert(conn, resultDto)
+            ResultDao --> Service: resultId
             Service -> DB: COMMIT
-            DB --> Service: OK
-            Service --> Main: result_id (Úspěch)
-        else Duplicitní výsledek nebo obsazená pozice
-            ResultsDAO --> Service: BusinessException("Konflikt výsledku")
+            Service --> Main: resultId
+        else Duplicita nebo obsazená pozice
             Service -> DB: ROLLBACK
-            Service --> Main: Chyba konfliktu
+            Service --> Main: IllegalStateException("Konflikt výsledku")
         end
     else Závod neexistuje
         Service -> DB: ROLLBACK
-        Service --> Main: BusinessException("Závod nenalezen")
+        Service --> Main: IllegalStateException("Závod neexistuje")
     end
-else Jezdec neexistuje nebo je neaktivní
+else Jezdec neexistuje nebo není aktivní
     Service -> DB: ROLLBACK
-    Service --> Main: BusinessException("Neplatný nebo neaktivní jezdec")
+    Service --> Main: IllegalStateException("Neplatný nebo neaktivní jezdec")
 end
 
 note over Service, DB
