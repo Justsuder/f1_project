@@ -3,3 +3,5 @@
 
 ## sekvenční diagram
 <img width="808" height="676" alt="image" src="https://github.com/user-attachments/assets/264b3305-fd2b-4359-b731-0ba8e74381a8" />
+
+opravit napojeni funkci na databazi protoze jak ze ma checknout databazi ale nini tam sipka 
