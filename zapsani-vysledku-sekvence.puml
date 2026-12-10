@@ -13,18 +13,26 @@ Main -> Service: recordResult(conn, resultDto)
 Service -> DB: BEGIN ISOLATION LEVEL READ COMMITTED
 
 Service -> DriverDao: lockAndCheckActive(conn, driverId)
+DriverDao -> DB: SELECT driver (FOR UPDATE)
+DB --> DriverDao: row / empty
 DriverDao --> Service: boolean
 
 alt Jezdec existuje a je aktivní
     Service -> RaceDao: lockAndExists(conn, raceId)
+    RaceDao -> DB: SELECT race (FOR KEY SHARE)
+    DB --> RaceDao: row / empty
     RaceDao --> Service: boolean
 
     alt Závod existuje
         Service -> ResultDao: hasConflict(conn, resultDto)
+        ResultDao -> DB: SELECT race_results (FOR UPDATE)
+        DB --> ResultDao: row / empty
         ResultDao --> Service: boolean
 
         alt Bez konfliktu
             Service -> ResultDao: insert(conn, resultDto)
+            ResultDao -> DB: INSERT race_result
+            DB --> ResultDao: resultId
             ResultDao --> Service: resultId
             Service -> DB: COMMIT
             Service --> Main: resultId
